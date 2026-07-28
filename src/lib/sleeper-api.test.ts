@@ -6,6 +6,7 @@ import {
   SLEEPER_API_BASE_URL,
   SleeperApiError,
   SleeperClient,
+  SleeperLeague,
   teamLogoUrl,
 } from './sleeper-api.ts'
 
@@ -67,22 +68,17 @@ function clientWith(fetchMock: typeof globalThis.fetch, retries = 0) {
   return new SleeperClient({ fetch: fetchMock, retries })
 }
 
+function leagueWith(fetchMock: typeof globalThis.fetch, leagueId = '456') {
+  return new SleeperLeague(leagueId, { fetch: fetchMock, retries: 0 })
+}
+
 describe('request construction', () => {
-  it('builds the documented path for each endpoint', async () => {
+  it('builds the documented path for each client endpoint', async () => {
     const cases: Array<[string, (c: SleeperClient) => Promise<unknown>]> = [
       ['/user/sleeperbot', (c) => c.getUser('sleeperbot')],
       ['/user/123/leagues/nfl/2024', (c) => c.getLeaguesForUser('123', 2024)],
-      ['/league/456', (c) => c.getLeague('456')],
-      ['/league/456/rosters', (c) => c.getRosters('456')],
-      ['/league/456/users', (c) => c.getLeagueUsers('456')],
-      ['/league/456/matchups/3', (c) => c.getMatchups('456', 3)],
-      ['/league/456/winners_bracket', (c) => c.getWinnersBracket('456')],
-      ['/league/456/losers_bracket', (c) => c.getLosersBracket('456')],
-      ['/league/456/transactions/3', (c) => c.getTransactions('456', 3)],
-      ['/league/456/traded_picks', (c) => c.getTradedPicks('456')],
       ['/state/nfl', (c) => c.getState()],
       ['/user/123/drafts/nfl/2024', (c) => c.getDraftsForUser('123', 2024)],
-      ['/league/456/drafts', (c) => c.getLeagueDrafts('456')],
       ['/draft/789', (c) => c.getDraft('789')],
       ['/draft/789/picks', (c) => c.getDraftPicks('789')],
       ['/draft/789/traded_picks', (c) => c.getDraftTradedPicks('789')],
@@ -93,6 +89,26 @@ describe('request construction', () => {
     for (const [expectedPath, call] of cases) {
       const fetchMock = mockFetch([])
       await call(clientWith(fetchMock))
+      expect(urlOf(fetchMock).pathname).toBe(`/v1${expectedPath}`)
+    }
+  })
+
+  it('builds the documented path for each league endpoint', async () => {
+    const cases: Array<[string, (l: SleeperLeague) => Promise<unknown>]> = [
+      ['/league/456', (l) => l.get()],
+      ['/league/456/rosters', (l) => l.getRosters()],
+      ['/league/456/users', (l) => l.getUsers()],
+      ['/league/456/matchups/3', (l) => l.getMatchups(3)],
+      ['/league/456/winners_bracket', (l) => l.getWinnersBracket()],
+      ['/league/456/losers_bracket', (l) => l.getLosersBracket()],
+      ['/league/456/transactions/3', (l) => l.getTransactions(3)],
+      ['/league/456/traded_picks', (l) => l.getTradedPicks()],
+      ['/league/456/drafts', (l) => l.getDrafts()],
+    ]
+
+    for (const [expectedPath, call] of cases) {
+      const fetchMock = mockFetch([])
+      await call(leagueWith(fetchMock))
       expect(urlOf(fetchMock).pathname).toBe(`/v1${expectedPath}`)
     }
   })
@@ -136,6 +152,86 @@ describe('request construction', () => {
     await client.getState()
 
     expect(fetchMock.mock.calls[0][0]).toBe('https://proxy.example.com/api/state/nfl')
+  })
+})
+
+describe('league scoping', () => {
+  it('reuses the constructor league id across every call', async () => {
+    const fetchMock = mockFetch([])
+    const league = leagueWith(fetchMock, '289646328504385536')
+
+    await league.getRosters()
+    await league.getMatchups(3)
+    await league.getTransactions(3)
+    await league.getDrafts()
+
+    for (const call of fetchMock.mock.calls) {
+      expect(new URL(call[0] as string).pathname).toContain('/league/289646328504385536/')
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+  })
+
+  it('exposes the bound league id', () => {
+    expect(leagueWith(mockFetch([]), 'abc').leagueId).toBe('abc')
+  })
+
+  it('keeps two league instances independent', async () => {
+    const fetchMock = mockFetch([])
+    const client = clientWith(fetchMock)
+
+    await client.league('111').getRosters()
+    await client.league('222').getRosters()
+
+    expect(urlOf(fetchMock, 0).pathname).toBe('/v1/league/111/rosters')
+    expect(urlOf(fetchMock, 1).pathname).toBe('/v1/league/222/rosters')
+  })
+
+  it('percent-encodes the league id', async () => {
+    const fetchMock = mockFetch([])
+    await leagueWith(fetchMock, 'a/b').getRosters()
+
+    expect(urlOf(fetchMock).pathname).toBe('/v1/league/a%2Fb/rosters')
+  })
+
+  it('inherits the client transport settings via client.league()', async () => {
+    const fetchMock = mockFetch([])
+    const client = new SleeperClient({
+      fetch: fetchMock,
+      baseUrl: 'https://proxy.example.com/api',
+      timeoutMs: 0,
+    })
+
+    await client.league('456').getRosters()
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://proxy.example.com/api/league/456/rosters',
+    )
+    expect(initOf(fetchMock).signal).toBeUndefined()
+  })
+
+  it('inherits the client retry settings via client.league()', async () => {
+    vi.useFakeTimers()
+    const fetchMock = mockFetchSequence({ status: 500 }, { status: 200, body: [] })
+    const client = new SleeperClient({ fetch: fetchMock, retries: 1 })
+    const pending = client.league('456').getRosters()
+
+    await vi.runAllTimersAsync()
+
+    await expect(pending).resolves.toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+
+  it('forwards request options on league calls', async () => {
+    const fetchMock = mockFetch([])
+    const controller = new AbortController()
+
+    await leagueWith(fetchMock).getMatchups(3, { signal: controller.signal })
+
+    const { signal } = initOf(fetchMock)
+    expect(signal).toBeInstanceOf(AbortSignal)
+    controller.abort()
+    expect(signal?.aborted).toBe(true)
   })
 })
 
@@ -189,7 +285,7 @@ describe('responses', () => {
     const rosters = [{ roster_id: 1, owner_id: 'abc', settings: { wins: 5 } }]
     const fetchMock = mockFetch(rosters)
 
-    await expect(clientWith(fetchMock).getRosters('456')).resolves.toEqual(rosters)
+    await expect(leagueWith(fetchMock).getRosters()).resolves.toEqual(rosters)
   })
 
   it('passes through a null body for a user that does not exist', async () => {
@@ -202,8 +298,8 @@ describe('responses', () => {
 describe('error handling', () => {
   it('throws SleeperApiError carrying status, url, and body', async () => {
     const fetchMock = mockFetchSequence({ status: 404, body: { error: 'not found' } })
-    const error = await clientWith(fetchMock)
-      .getLeague('000')
+    const error = await leagueWith(fetchMock, '000')
+      .get()
       .catch((e: unknown) => e)
 
     expect(error).toBeInstanceOf(SleeperApiError)

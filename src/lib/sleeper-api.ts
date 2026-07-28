@@ -1,6 +1,18 @@
 /**
  * Typed wrapper around the public Sleeper API (https://docs.sleeper.com).
  *
+ * {@link SleeperClient} covers the endpoints that stand on their own — users,
+ * players, drafts, and league state. {@link SleeperLeague} is scoped to a
+ * single league id, so its methods do not take one:
+ *
+ * ```ts
+ * const league = sleeper.league('289646328504385536')
+ * const [rosters, matchups] = await Promise.all([
+ *   league.getRosters(),
+ *   league.getMatchups(3),
+ * ])
+ * ```
+ *
  * The API is read-only and requires no authentication. Sleeper asks that you
  * stay under 1000 calls per minute or your IP may be blocked.
  */
@@ -325,6 +337,8 @@ export interface TrendingPlayersOptions extends SportOptions {
   limit?: number
 }
 
+type QueryParams = Record<string, string | number | boolean | undefined>
+
 const DEFAULT_TIMEOUT_MS = 15000
 const DEFAULT_RETRIES = 2
 const RETRY_BASE_DELAY_MS = 500
@@ -343,7 +357,11 @@ function parseRetryAfter(header: string | null): number | null {
   return Math.max(0, date - Date.now())
 }
 
-export class SleeperClient {
+/**
+ * Shared transport: URL building, timeouts, and retries. Held by both
+ * {@link SleeperClient} and {@link SleeperLeague} so the two behave alike.
+ */
+class SleeperHttp {
   readonly baseUrl: string
   readonly #fetch: typeof globalThis.fetch
   readonly #timeoutMs: number
@@ -357,7 +375,7 @@ export class SleeperClient {
     this.#retries = Math.max(0, options.retries ?? DEFAULT_RETRIES)
   }
 
-  #buildUrl(path: string, query?: Record<string, string | number | boolean | undefined>): string {
+  #buildUrl(path: string, query?: QueryParams): string {
     const url = new URL(`${this.baseUrl}${path}`)
     for (const [key, value] of Object.entries(query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value))
@@ -365,10 +383,10 @@ export class SleeperClient {
     return url.toString()
   }
 
-  async #get<T>(
+  async get<T>(
     path: string,
     options: RequestOptions = {},
-    query?: Record<string, string | number | boolean | undefined>,
+    query?: QueryParams,
   ): Promise<T> {
     const url = this.#buildUrl(path, query)
 
@@ -404,6 +422,35 @@ export class SleeperClient {
       options.signal?.throwIfAborted()
     }
   }
+}
+
+/**
+ * Entry point for the endpoints that are not tied to one league.
+ *
+ * For league-scoped calls use {@link SleeperClient.league} to get a
+ * {@link SleeperLeague} bound to a league id.
+ */
+export class SleeperClient {
+  readonly #http: SleeperHttp
+  readonly #options: SleeperClientOptions
+
+  constructor(options: SleeperClientOptions = {}) {
+    this.#options = options
+    this.#http = new SleeperHttp(options)
+  }
+
+  get baseUrl(): string {
+    return this.#http.baseUrl
+  }
+
+  /**
+   * Binds a league id so the league endpoints no longer need one. The
+   * returned instance reuses this client's fetch, timeout, and retry
+   * settings.
+   */
+  league(leagueId: string): SleeperLeague {
+    return new SleeperLeague(leagueId, this.#options)
+  }
 
   // --- Users -------------------------------------------------------------
 
@@ -412,86 +459,22 @@ export class SleeperClient {
    * username that does not exist.
    */
   getUser(usernameOrId: string, options?: RequestOptions): Promise<SleeperUser | null> {
-    return this.#get<SleeperUser | null>(
+    return this.#http.get<SleeperUser | null>(
       `/user/${encodeURIComponent(usernameOrId)}`,
       options,
     )
   }
 
-  // --- Leagues -----------------------------------------------------------
-
+  /** Every league a user belongs to in a given season. */
   getLeaguesForUser(
     userId: string,
     season: Season,
     options: SportOptions = {},
   ): Promise<League[]> {
     const { sport = 'nfl', ...request } = options
-    return this.#get<League[]>(
+    return this.#http.get<League[]>(
       `/user/${encodeURIComponent(userId)}/leagues/${sport}/${encodeURIComponent(season)}`,
       request,
-    )
-  }
-
-  getLeague(leagueId: string, options?: RequestOptions): Promise<League | null> {
-    return this.#get<League | null>(`/league/${encodeURIComponent(leagueId)}`, options)
-  }
-
-  getRosters(leagueId: string, options?: RequestOptions): Promise<Roster[]> {
-    return this.#get<Roster[]>(`/league/${encodeURIComponent(leagueId)}/rosters`, options)
-  }
-
-  getLeagueUsers(leagueId: string, options?: RequestOptions): Promise<LeagueUser[]> {
-    return this.#get<LeagueUser[]>(`/league/${encodeURIComponent(leagueId)}/users`, options)
-  }
-
-  /** Scores for a single week. Teams share a `matchup_id` when paired. */
-  getMatchups(
-    leagueId: string,
-    week: number,
-    options?: RequestOptions,
-  ): Promise<Matchup[]> {
-    return this.#get<Matchup[]>(
-      `/league/${encodeURIComponent(leagueId)}/matchups/${week}`,
-      options,
-    )
-  }
-
-  getWinnersBracket(
-    leagueId: string,
-    options?: RequestOptions,
-  ): Promise<BracketMatchup[]> {
-    return this.#get<BracketMatchup[]>(
-      `/league/${encodeURIComponent(leagueId)}/winners_bracket`,
-      options,
-    )
-  }
-
-  getLosersBracket(
-    leagueId: string,
-    options?: RequestOptions,
-  ): Promise<BracketMatchup[]> {
-    return this.#get<BracketMatchup[]>(
-      `/league/${encodeURIComponent(leagueId)}/losers_bracket`,
-      options,
-    )
-  }
-
-  /** Transactions for a given week (Sleeper calls this the "round"). */
-  getTransactions(
-    leagueId: string,
-    week: number,
-    options?: RequestOptions,
-  ): Promise<Transaction[]> {
-    return this.#get<Transaction[]>(
-      `/league/${encodeURIComponent(leagueId)}/transactions/${week}`,
-      options,
-    )
-  }
-
-  getTradedPicks(leagueId: string, options?: RequestOptions): Promise<TradedPick[]> {
-    return this.#get<TradedPick[]>(
-      `/league/${encodeURIComponent(leagueId)}/traded_picks`,
-      options,
     )
   }
 
@@ -500,7 +483,7 @@ export class SleeperClient {
   /** Current week, season, and season type for a sport. */
   getState(options: SportOptions = {}): Promise<SportState> {
     const { sport = 'nfl', ...request } = options
-    return this.#get<SportState>(`/state/${sport}`, request)
+    return this.#http.get<SportState>(`/state/${sport}`, request)
   }
 
   // --- Drafts ------------------------------------------------------------
@@ -511,27 +494,25 @@ export class SleeperClient {
     options: SportOptions = {},
   ): Promise<Draft[]> {
     const { sport = 'nfl', ...request } = options
-    return this.#get<Draft[]>(
+    return this.#http.get<Draft[]>(
       `/user/${encodeURIComponent(userId)}/drafts/${sport}/${encodeURIComponent(season)}`,
       request,
     )
   }
 
-  /** Drafts for a league, newest first. */
-  getLeagueDrafts(leagueId: string, options?: RequestOptions): Promise<Draft[]> {
-    return this.#get<Draft[]>(`/league/${encodeURIComponent(leagueId)}/drafts`, options)
-  }
-
   getDraft(draftId: string, options?: RequestOptions): Promise<Draft | null> {
-    return this.#get<Draft | null>(`/draft/${encodeURIComponent(draftId)}`, options)
+    return this.#http.get<Draft | null>(`/draft/${encodeURIComponent(draftId)}`, options)
   }
 
   getDraftPicks(draftId: string, options?: RequestOptions): Promise<DraftPick[]> {
-    return this.#get<DraftPick[]>(`/draft/${encodeURIComponent(draftId)}/picks`, options)
+    return this.#http.get<DraftPick[]>(
+      `/draft/${encodeURIComponent(draftId)}/picks`,
+      options,
+    )
   }
 
   getDraftTradedPicks(draftId: string, options?: RequestOptions): Promise<TradedPick[]> {
-    return this.#get<TradedPick[]>(
+    return this.#http.get<TradedPick[]>(
       `/draft/${encodeURIComponent(draftId)}/traded_picks`,
       options,
     )
@@ -547,7 +528,7 @@ export class SleeperClient {
    */
   getAllPlayers(options: AllPlayersOptions = {}): Promise<PlayerMap> {
     const { sport = 'nfl', position, active, ...request } = options
-    return this.#get<PlayerMap>(`/players/${sport}`, request, { position, active })
+    return this.#http.get<PlayerMap>(`/players/${sport}`, request, { position, active })
   }
 
   /** Most added or dropped players across all of Sleeper. */
@@ -556,10 +537,70 @@ export class SleeperClient {
     options: TrendingPlayersOptions = {},
   ): Promise<TrendingPlayer[]> {
     const { sport = 'nfl', lookbackHours, limit, ...request } = options
-    return this.#get<TrendingPlayer[]>(`/players/${sport}/trending/${type}`, request, {
-      lookback_hours: lookbackHours,
-      limit,
-    })
+    return this.#http.get<TrendingPlayer[]>(
+      `/players/${sport}/trending/${type}`,
+      request,
+      { lookback_hours: lookbackHours, limit },
+    )
+  }
+}
+
+/**
+ * The league endpoints, bound to a single league id.
+ *
+ * Construct one directly, or call {@link SleeperClient.league} to inherit an
+ * existing client's settings.
+ */
+export class SleeperLeague {
+  readonly leagueId: string
+  readonly #http: SleeperHttp
+  readonly #path: string
+
+  constructor(leagueId: string, options: SleeperClientOptions = {}) {
+    this.leagueId = leagueId
+    this.#http = new SleeperHttp(options)
+    this.#path = `/league/${encodeURIComponent(leagueId)}`
+  }
+
+  /** The league itself: settings, scoring, and roster positions. */
+  get(options?: RequestOptions): Promise<League | null> {
+    return this.#http.get<League | null>(this.#path, options)
+  }
+
+  getRosters(options?: RequestOptions): Promise<Roster[]> {
+    return this.#http.get<Roster[]>(`${this.#path}/rosters`, options)
+  }
+
+  /** The managers in the league, including team names. */
+  getUsers(options?: RequestOptions): Promise<LeagueUser[]> {
+    return this.#http.get<LeagueUser[]>(`${this.#path}/users`, options)
+  }
+
+  /** Scores for a single week. Teams share a `matchup_id` when paired. */
+  getMatchups(week: number, options?: RequestOptions): Promise<Matchup[]> {
+    return this.#http.get<Matchup[]>(`${this.#path}/matchups/${week}`, options)
+  }
+
+  getWinnersBracket(options?: RequestOptions): Promise<BracketMatchup[]> {
+    return this.#http.get<BracketMatchup[]>(`${this.#path}/winners_bracket`, options)
+  }
+
+  getLosersBracket(options?: RequestOptions): Promise<BracketMatchup[]> {
+    return this.#http.get<BracketMatchup[]>(`${this.#path}/losers_bracket`, options)
+  }
+
+  /** Transactions for a given week (Sleeper calls this the "round"). */
+  getTransactions(week: number, options?: RequestOptions): Promise<Transaction[]> {
+    return this.#http.get<Transaction[]>(`${this.#path}/transactions/${week}`, options)
+  }
+
+  getTradedPicks(options?: RequestOptions): Promise<TradedPick[]> {
+    return this.#http.get<TradedPick[]>(`${this.#path}/traded_picks`, options)
+  }
+
+  /** Drafts for this league, newest first. */
+  getDrafts(options?: RequestOptions): Promise<Draft[]> {
+    return this.#http.get<Draft[]>(`${this.#path}/drafts`, options)
   }
 }
 
