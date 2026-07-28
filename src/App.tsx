@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { isConfiguredLeagueId, leagueId } from './lib/config.ts'
 import type {
   BracketMatchup,
@@ -13,10 +13,14 @@ import type {
 } from './lib/sleeper-api.ts'
 import { avatarThumbUrl } from './lib/sleeper-api.ts'
 import { useSleeperDashboard, type DashboardData } from './hooks/useSleeperDashboard.ts'
+import { useLeagueHistory } from './hooks/useLeagueHistory.ts'
 import './App.css'
 
 function App() {
-  const dashboard = useSleeperDashboard()
+  const [selectedLeagueId, setSelectedLeagueId] = useState(leagueId)
+  const history = useLeagueHistory(leagueId)
+  const dashboard = useSleeperDashboard(selectedLeagueId)
+  const years = history.status === 'ready' ? history.years : []
 
   return (
     <div className="dashboard">
@@ -33,6 +37,32 @@ function App() {
             </>
           )}
         </p>
+        <div className="year-picker">
+          <label htmlFor="season-select">Season</label>
+          <select
+            id="season-select"
+            value={selectedLeagueId}
+            onChange={(event) => setSelectedLeagueId(event.target.value)}
+            disabled={years.length <= 1}
+          >
+            {years.length > 0 ? (
+              years.map((year) => (
+                <option key={year.leagueId} value={year.leagueId}>
+                  {year.season}
+                </option>
+              ))
+            ) : (
+              <option value={selectedLeagueId}>
+                {dashboard.status === 'ready' ? dashboard.data.league.season : '…'}
+              </option>
+            )}
+          </select>
+          {history.status === 'error' && (
+            <span className="status-error">
+              Couldn't load season history: {history.error.message}
+            </span>
+          )}
+        </div>
       </header>
 
       {dashboard.status === 'loading' && (
@@ -84,7 +114,7 @@ function Dashboard({ data }: { data: DashboardData }) {
         </dl>
       </EndpointCard>
 
-      <EndpointCard title="League" endpoint={`GET /league/${leagueId}`}>
+      <EndpointCard title="League" endpoint={`GET /league/${data.league.league_id}`}>
         <dl className="kv">
           <dt>Name</dt>
           <dd>{data.league.name}</dd>
@@ -101,7 +131,7 @@ function Dashboard({ data }: { data: DashboardData }) {
 
       <EndpointCard
         title="Standings"
-        endpoint={`GET /league/${leagueId}/rosters + /users`}
+        endpoint={`GET /league/${data.league.league_id}/rosters + /users`}
       >
         <table>
           <thead>
@@ -135,14 +165,14 @@ function Dashboard({ data }: { data: DashboardData }) {
 
       <EndpointCard
         title="Week 1 matchups"
-        endpoint={`GET /league/${leagueId}/matchups/1`}
+        endpoint={`GET /league/${data.league.league_id}/matchups/1`}
       >
         <MatchupsTable matchups={data.matchups} teamNameByRosterId={teamNameByRosterId} />
       </EndpointCard>
 
       <EndpointCard
         title="Winners bracket"
-        endpoint={`GET /league/${leagueId}/winners_bracket`}
+        endpoint={`GET /league/${data.league.league_id}/winners_bracket`}
       >
         <BracketTable
           bracket={data.winnersBracket}
@@ -152,7 +182,7 @@ function Dashboard({ data }: { data: DashboardData }) {
 
       <EndpointCard
         title="Losers bracket"
-        endpoint={`GET /league/${leagueId}/losers_bracket`}
+        endpoint={`GET /league/${data.league.league_id}/losers_bracket`}
       >
         <BracketTable
           bracket={data.losersBracket}
@@ -162,7 +192,7 @@ function Dashboard({ data }: { data: DashboardData }) {
 
       <EndpointCard
         title="Week 1 transactions"
-        endpoint={`GET /league/${leagueId}/transactions/1`}
+        endpoint={`GET /league/${data.league.league_id}/transactions/1`}
       >
         <TransactionsTable
           transactions={data.transactions}
@@ -172,12 +202,12 @@ function Dashboard({ data }: { data: DashboardData }) {
 
       <EndpointCard
         title="Traded picks"
-        endpoint={`GET /league/${leagueId}/traded_picks`}
+        endpoint={`GET /league/${data.league.league_id}/traded_picks`}
       >
         <TradedPicksTable picks={data.tradedPicks} teamNameByRosterId={teamNameByRosterId} />
       </EndpointCard>
 
-      <EndpointCard title="Draft" endpoint={`GET /league/${leagueId}/drafts + /draft/{id}`}>
+      <EndpointCard title="Draft" endpoint={`GET /league/${data.league.league_id}/drafts + /draft/{id}`}>
         <DraftCard draft={data.draft} drafts={data.drafts} picks={data.draftPicks} />
       </EndpointCard>
 
@@ -275,6 +305,8 @@ function MatchupsTable({
   matchups: Matchup[]
   teamNameByRosterId: Map<number, string>
 }) {
+  if (matchups.length === 0) return <p className="muted">No matchup data for week 1.</p>
+
   const byMatchupId = new Map<number | null, Matchup[]>()
   for (const matchup of matchups) {
     const group = byMatchupId.get(matchup.matchup_id) ?? []
@@ -313,6 +345,8 @@ function BracketTable({
   bracket: BracketMatchup[]
   teamNameByRosterId: Map<number, string>
 }) {
+  if (bracket.length === 0) return <p className="muted">No playoff bracket yet.</p>
+
   return (
     <table>
       <thead>

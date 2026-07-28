@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { league, leagueId } from '../lib/config.ts'
 import {
   sleeper,
   type BracketMatchup,
@@ -18,8 +17,8 @@ import {
 } from '../lib/sleeper-api.ts'
 
 /**
- * The sample league's season is long over, so matchups and transactions are
- * pulled from a fixed historical week rather than whatever week it is now.
+ * Older seasons are long over, so matchups and transactions are pulled from
+ * a fixed week rather than whatever week it is now.
  */
 const DEMO_WEEK = 1
 
@@ -50,14 +49,15 @@ export type DashboardState =
   | { status: 'error'; error: Error }
   | { status: 'ready'; data: DashboardData }
 
-export function useSleeperDashboard(): DashboardState {
+export function useSleeperDashboard(leagueId: string): DashboardState {
   const [state, setState] = useState<DashboardState>({ status: 'loading' })
 
   useEffect(() => {
+    setState({ status: 'loading' })
     const controller = new AbortController()
     const { signal } = controller
 
-    load(signal)
+    load(leagueId, signal)
       .then((data) => {
         if (!signal.aborted) setState({ status: 'ready', data })
       })
@@ -70,12 +70,14 @@ export function useSleeperDashboard(): DashboardState {
       })
 
     return () => controller.abort()
-  }, [])
+  }, [leagueId])
 
   return state
 }
 
-async function load(signal: AbortSignal): Promise<DashboardData> {
+async function load(leagueId: string, signal: AbortSignal): Promise<DashboardData> {
+  const league = sleeper.league(leagueId)
+
   const [
     nflState,
     leagueInfo,
