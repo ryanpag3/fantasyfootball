@@ -1,32 +1,32 @@
-# React + TypeScript + Vite
+# fantasyfootball
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+A dashboard that visualizes data from the [Sleeper](https://docs.sleeper.com) fantasy football API — league info, standings, matchups, brackets, transactions, drafts, and trending players — with a season picker for browsing a league's history year by year.
 
-Currently, two official plugins are available:
+## Getting started
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+yarn install
+yarn dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+By default the app loads a public sample league. To point it at your own league, copy `.env.example` to `.env.local` and set `VITE_SLEEPER_LEAGUE_ID` to your league's id (found in its Sleeper URL).
+
+## Scripts
+
+- `yarn dev` — start the dev server
+- `yarn build` — typecheck and build for production (`dist/`)
+- `yarn lint` — run oxlint
+- `yarn test` / `yarn test:watch` — run the vitest suite
+
+## Architecture
+
+- `src/lib/sleeper-api.ts` — a typed wrapper around the Sleeper API (`SleeperClient` for global endpoints, `SleeperLeague` for endpoints scoped to one league).
+- `src/lib/config.ts` — resolves the configured league id.
+- `src/hooks/` — data-fetching hooks (`useSleeperDashboard`, `useLeagueHistory`) backing the dashboard.
+- `src/App.tsx` — the dashboard UI: one card per Sleeper endpoint, plus the season picker.
+
+See [CLAUDE.md](CLAUDE.md) for more detail on how the pieces fit together.
+
+## Deployment
+
+Pushes to `master` build and deploy the app to GitHub Pages via [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
