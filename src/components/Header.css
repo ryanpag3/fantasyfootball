@@ -1,0 +1,104 @@
+.dashboard-header p {
+  color: var(--text);
+  max-width: 70ch;
+}
+
+.league-banner {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.league-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.league-identity-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.league-avatar {
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+
+.league-identity-header h1 {
+  margin: 0;
+  font-size: 32px;
+  letter-spacing: -0.5px;
+
+  @media (max-width: 1024px) {
+    font-size: 24px;
+  }
+}
+
+.rules-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.rules-list li {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+}
+
+.rule-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text);
+}
+
+.rule-value {
+  font-size: 13px;
+  color: var(--text-h);
+}
+
+.status {
+  color: var(--text);
+}
+
+.status-error {
+  color: #e5484d;
+}
+
+.year-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.year-picker label {
+  color: var(--text);
+}
+
+.year-picker select {
+  font: inherit;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text-h);
+}
+
+.year-picker select:disabled {
+  opacity: 0.6;
+}

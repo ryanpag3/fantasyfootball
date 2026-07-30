@@ -531,4 +531,10 @@ describe('CDN url helpers', () => {
   it('lowercases the team abbreviation for logo urls', () => {
     expect(teamLogoUrl('KC')).toBe('https://sleepercdn.com/images/team_logos/nfl/kc.png')
   })
+
+  it('passes a custom-uploaded avatar URL through unchanged', () => {
+    const uploaded = 'https://sleepercdn.com/uploads/647bf06148b649a510074c9cc2c85437.jpg'
+    expect(avatarUrl(uploaded)).toBe(uploaded)
+    expect(avatarThumbUrl(uploaded)).toBe(uploaded)
+  })
 })

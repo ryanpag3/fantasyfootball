@@ -604,14 +604,26 @@ export class SleeperLeague {
   }
 }
 
-/** Avatar image URL for a user or league avatar id. */
+/**
+ * Avatar image URL for a user or league avatar id.
+ *
+ * Sleeper avatars are usually a bare hash (`efaefa889ae24046a53265a3c71b8b64`),
+ * but a custom-uploaded avatar (e.g. a per-league `metadata.avatar`) comes
+ * back as a full URL already. Passing either form through works.
+ */
 export function avatarUrl(avatarId: string): string {
+  if (isAbsoluteUrl(avatarId)) return avatarId
   return `${SLEEPER_CDN_BASE_URL}/avatars/${avatarId}`
 }
 
-/** Smaller avatar image, suitable for lists. */
+/** Smaller avatar image, suitable for lists. See {@link avatarUrl} for accepted formats. */
 export function avatarThumbUrl(avatarId: string): string {
+  if (isAbsoluteUrl(avatarId)) return avatarId
   return `${SLEEPER_CDN_BASE_URL}/avatars/thumbs/${avatarId}`
+}
+
+function isAbsoluteUrl(value: string): boolean {
+  return /^https?:\/\//.test(value)
 }
 
 /** Headshot for a player. Team defenses use {@link teamLogoUrl} instead. */
