@@ -21,6 +21,19 @@
   gap: 6px;
 }
 
+.team-link {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.team-link:hover .team-name {
+  color: var(--accent);
+}
+
 .team-avatar {
   width: 64px;
   height: 64px;
